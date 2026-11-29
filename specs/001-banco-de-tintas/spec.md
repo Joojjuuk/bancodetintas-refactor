@@ -121,4 +121,3 @@ Usuário (PF ou entidade) · Ponto de coleta · Tinta · Pedido · Decisão do a
 - `[NEEDS CLARIFICATION]` Limite de pedidos ativos por usuário?
 - `[NEEDS CLARIFICATION]` Validade mínima aceita na doação (ex.: 30 dias)?
 - `[NEEDS CLARIFICATION]` Como nasce o primeiro admin: seed por comando artisan?
-- `[NEEDS CLARIFICATION]` Docker/Sail ou runtimes nativos? (ver constituição §2)

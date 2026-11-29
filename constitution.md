@@ -15,9 +15,9 @@ Regras que valem para toda spec, plano e tarefa. Mudar aqui exige commit própri
 
 - **API:** Laravel (versão estável atual), PHP 8.3+, autenticação por Sanctum.
 - **Web:** Next.js (App Router) + TypeScript. Consome só a API, sem acesso direto ao banco.
-- **Banco:** SQLite em dev e teste. Produção fora do escopo do v1 (migrations portáveis, sem SQL específico de driver).
+- **Banco:** PostgreSQL 16 em dev, teste e produção.
 - **Monorepo:** `apps/api` e `apps/web`.
-- **Local:** sem XAMPP. Runtimes nativos (PHP, Composer, Node). `[NEEDS CLARIFICATION: Docker/Sail em vez de nativo?]`
+- **Local:** sem XAMPP. Docker Compose sobe só o Postgres (`compose.yaml` na raiz). API e web rodam nativas (PHP, Composer, Node) para HMR e debug rápidos. Sem Sail.
 
 ## 3. Qualidade
 
@@ -26,7 +26,7 @@ Regras que valem para toda spec, plano e tarefa. Mudar aqui exige commit própri
 - Autorização por Policy. Papel checado no servidor.
 - Senha com hash do Laravel. Zero segredo no repositório; `.env` fora do git, `.env.example` dentro.
 - Erro ao usuário em linguagem simples; detalhe técnico só no log.
-- Teste de feature por critério de aceite. Sem suíte exaustiva, sem mock de banco: SQLite em memória.
+- Teste de feature por critério de aceite. Sem suíte exaustiva, sem mock de banco: testes rodam contra um Postgres de teste real (banco `bancodetintas_test` no mesmo container).
 - Acessibilidade: WCAG 2.2 AA (contraste, foco visível, teclado, labels).
 
 ## 4. Simplicidade (ponytail)
