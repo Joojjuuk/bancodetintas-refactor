@@ -40,6 +40,8 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | Reserva esquecida | Admin marca `nao_retirado`: pedido vira `nao_retirado` e a tinta volta a `disponivel` | Resposta do usuário | y |
 | Listas de opções | `embalagem` (com volume em litros), `acabamento` e `aplicação` são listas mantidas pelo admin. `cor` e `marca` são texto livre | Resposta do usuário | y |
 | Opções iniciais | Acabamento: Fosco, Acetinado, Semibrilho, Brilhante. Aplicação: Parede interna, Parede externa, Madeira, Metal, Piso | Palpite razoável; admin edita depois | n |
+| Descarte | Status `descartada` para tinta `disponivel` ou `reservada` que vazou, secou ou ficou inadequada; exige motivo | Resposta do usuário | y |
+| Fila de pedidos | Aprovar um pedido não recusa os outros da mesma tinta: eles ficam `pendente` como fila de espera. Se o aprovado cair (cancelado, `nao_retirado`), o admin aprova o próximo | Resposta do usuário | y |
 | Quantidade | Número de latas inteiro ≥ 1; volume vem de `embalagem` | Resposta do usuário | y |
 | Limite de pedidos ativos | 3 por usuário (`pendente` ou `aprovado`) | Resposta do usuário | y |
 | Validade mínima na doação | 30 dias a partir da data do envio | Resposta do usuário | y |
@@ -51,10 +53,7 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | Tinta vencida | Validade checada na leitura (catálogo, pedido, aprovação). Sem job agendado, sem status `vencida` | Resposta do usuário | y |
 | Concorrência | Aprovar pedido trava a linha da tinta numa transação | Padrão do Postgres/Laravel | n |
 
-**Open questions:**
-
-1. Analisei o ciclo e proponho **um** status a mais: `descartada`. Serve para o admin tirar do estoque uma lata `disponivel` que vazou, secou ou foi achada inadequada, com motivo. Sem isso o admin teria que mentir com `recusada`. "Doador não levou a lata" já cabe em `recusada` com motivo. Entra `descartada`?
-2. Quando o admin aprova um pedido, os outros pedidos da mesma tinta hoje são **recusados na hora**. Com o cancelamento depois de aprovado, quem foi recusado perdeu a vez à toa. Alternativa: os outros ficam `pendente` como fila de espera, e se o aprovado cancelar ou não retirar, o admin aprova o próximo. Recomendo a fila. Qual?
+**Open questions:** none - all resolved or logged above.
 
 ---
 
@@ -156,6 +155,7 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 11. IF usuário tenta ver ou cancelar pedido de outro usuário THEN the system SHALL responder 404.  <!-- PED-11 -->
 12. WHEN usuário não tem pedidos THEN the system SHALL mostrar "Você ainda não pediu" e o botão "Ver catálogo".  <!-- PED-12 -->
 13. WHEN usuário cancela pedido `aprovado` THEN the system SHALL devolver a tinta ao status `disponivel`.  <!-- PED-13 -->
+14. WHILE um pedido `pendente` tem a tinta `reservada` para outro pedido THEN the system SHALL mostrar "Na fila" em "Meus pedidos".  <!-- PED-14 -->
 
 **Independent Test**: Pedir tinta disponível cria `pendente`; quarto pedido é rejeitado; pedir a própria doação é rejeitado.
 
@@ -174,17 +174,21 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 3. WHEN admin confirma o recebimento de doação `aguardando_entrega` THEN the system SHALL mudar a tinta para `disponivel` e registrar admin e data.  <!-- ADM-03 -->
 4. WHEN admin recusa doação `pendente` ou `aguardando_entrega` com motivo THEN the system SHALL mudar a tinta para `recusada` e registrar admin, data e motivo.  <!-- ADM-04 -->
 5. WHEN admin aprova pedido `pendente` de tinta `disponivel` THEN the system SHALL mudar o pedido para `aprovado`, a tinta para `reservada` e registrar admin e data.  <!-- ADM-05 -->
-6. WHEN admin aprova um pedido THEN the system SHALL recusar automaticamente os demais pedidos `pendente` da mesma tinta com o motivo "Tinta reservada para outro pedido".  <!-- ADM-06 -->
+6. WHEN admin aprova um pedido THEN the system SHALL manter os demais pedidos `pendente` da mesma tinta como fila de espera.  <!-- ADM-06 -->
 7. WHEN admin recusa pedido `pendente` com motivo THEN the system SHALL mudar o pedido para `recusado` e registrar admin, data e motivo.  <!-- ADM-07 -->
-8. IF admin recusa sem informar motivo THEN the system SHALL rejeitar a ação com erro no campo motivo.  <!-- ADM-08 -->
+8. IF admin recusa ou descarta sem informar motivo THEN the system SHALL rejeitar a ação com erro no campo motivo.  <!-- ADM-08 -->
 9. WHEN admin marca pedido `aprovado` como retirado THEN the system SHALL mudar o pedido para `retirado` e a tinta para `retirada`.  <!-- ADM-09 -->
 10. WHEN admin marca pedido `aprovado` como não retirado THEN the system SHALL mudar o pedido para `nao_retirado` e a tinta para `disponivel`.  <!-- ADM-10 -->
 11. IF dois admins aprovam pedidos diferentes da mesma tinta ao mesmo tempo THEN the system SHALL aprovar um e responder 409 ao outro.  <!-- ADM-11 -->
 12. IF admin age sobre item que não está no status esperado pela ação THEN the system SHALL responder 409 sem alterar o item.  <!-- ADM-12 -->
 13. WHEN a fila está vazia THEN the system SHALL mostrar "Nada pendente".  <!-- ADM-13 -->
 14. IF admin aprova pedido de tinta com validade anterior à data corrente THEN the system SHALL responder 409.  <!-- ADM-14 -->
+15. WHEN admin descarta tinta `disponivel` ou `reservada` com motivo THEN the system SHALL mudar a tinta para `descartada` e registrar admin, data e motivo.  <!-- ADM-15 -->
+16. WHEN admin descarta uma tinta THEN the system SHALL recusar os pedidos `pendente` e `aprovado` dessa tinta com o motivo "Tinta descartada".  <!-- ADM-16 -->
+17. IF admin aprova pedido cuja tinta não está `disponivel` THEN the system SHALL responder 409.  <!-- ADM-17 -->
+18. WHILE a tinta de um pedido `pendente` está `reservada` THEN the system SHALL mostrar o pedido na fila como "Na fila" sem a ação de aprovar.  <!-- ADM-18 -->
 
-**Independent Test**: Doação passa por `pendente`, `aguardando_entrega`, `disponivel`; dois pedidos para a tinta: aprovar um deixa o outro `recusado` e a tinta `reservada`.
+**Independent Test**: Doação passa por `pendente`, `aguardando_entrega`, `disponivel`; com dois pedidos, aprovar um deixa o outro `pendente` "Na fila" e a tinta `reservada`; cancelar o aprovado devolve a tinta e o próximo pode ser aprovado.
 
 ---
 
@@ -285,6 +289,7 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | PED-11 | P1: Pedir tinta | - | Pending |
 | PED-12 | P1: Pedir tinta | - | Pending |
 | PED-13 | P1: Pedir tinta | - | Pending |
+| PED-14 | P1: Pedir tinta | - | Pending |
 | ADM-01 | P1: Curadoria do admin | - | Pending |
 | ADM-02 | P1: Curadoria do admin | - | Pending |
 | ADM-03 | P1: Curadoria do admin | - | Pending |
@@ -299,6 +304,10 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | ADM-12 | P1: Curadoria do admin | - | Pending |
 | ADM-13 | P1: Curadoria do admin | - | Pending |
 | ADM-14 | P1: Curadoria do admin | - | Pending |
+| ADM-15 | P1: Curadoria do admin | - | Pending |
+| ADM-16 | P1: Curadoria do admin | - | Pending |
+| ADM-17 | P1: Curadoria do admin | - | Pending |
+| ADM-18 | P1: Curadoria do admin | - | Pending |
 | LST-01 | P1: Listas de opções | - | Pending |
 | LST-02 | P1: Listas de opções | - | Pending |
 | LST-03 | P1: Listas de opções | - | Pending |
@@ -309,7 +318,7 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | PTO-02 | P2: Pontos de coleta | - | Pending |
 | PTO-03 | P2: Pontos de coleta | - | Pending |
 
-**Coverage:** 72 total, 0 mapped to tasks, 72 unmapped ⚠️
+**Coverage:** 77 total, 0 mapped to tasks, 77 unmapped ⚠️
 
 ---
 
