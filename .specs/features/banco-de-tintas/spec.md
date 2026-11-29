@@ -35,10 +35,11 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
 | Cancelar doação | Doador cancela enquanto a doação não está `disponivel` (`pendente` ou `aguardando_entrega`) | Resposta do usuário: "até antes de ficar disponível" | y |
-| Cancelar pedido | Receptor cancela pedido `pendente`. Depois de aprovado, não cancela | Extensão da regra "antes de processar" | n |
+| Cancelar pedido | Receptor cancela pedido `pendente` ou `aprovado` (antes da retirada). Cancelar `aprovado` devolve a tinta ao estoque (`disponivel`) | Resposta do usuário: se não vai buscar, não pode ficar preso em `aprovado` | y |
 | Lote | Pedido leva o lote inteiro (todas as latas da doação) | Resposta do usuário | y |
 | Reserva esquecida | Admin marca `nao_retirado`: pedido vira `nao_retirado` e a tinta volta a `disponivel` | Resposta do usuário | y |
-| Embalagem | Lista fixa, mantida pelo admin (opções com volume em litros) | Resposta do usuário | y |
+| Listas de opções | `embalagem` (com volume em litros), `acabamento` e `aplicação` são listas mantidas pelo admin. `cor` e `marca` são texto livre | Resposta do usuário | y |
+| Opções iniciais | Acabamento: Fosco, Acetinado, Semibrilho, Brilhante. Aplicação: Parede interna, Parede externa, Madeira, Metal, Piso | Palpite razoável; admin edita depois | n |
 | Quantidade | Número de latas inteiro ≥ 1; volume vem de `embalagem` | Resposta do usuário | y |
 | Limite de pedidos ativos | 3 por usuário (`pendente` ou `aprovado`) | Resposta do usuário | y |
 | Validade mínima na doação | 30 dias a partir da data do envio | Resposta do usuário | y |
@@ -47,15 +48,13 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | Idioma | Interface em pt-BR | Resposta do usuário | y |
 | Fotos | Disco local da API, tipo imagem, até 2 MB | Estudo local; S3 só em produção | n |
 | Throttle de login | 5 tentativas por minuto por e-mail e IP | Padrão do Laravel | n |
-| Tinta vencida | Validade checada na leitura (catálogo, pedido, aprovação). Sem job agendado, sem status `vencida` | Evita scheduler rodando em algum lugar | n |
+| Tinta vencida | Validade checada na leitura (catálogo, pedido, aprovação). Sem job agendado, sem status `vencida` | Resposta do usuário | y |
 | Concorrência | Aprovar pedido trava a linha da tinta numa transação | Padrão do Postgres/Laravel | n |
 
 **Open questions:**
 
-1. Status antes de `disponivel`: propus `pendente` (oferta recebida) → `aguardando_entrega` (admin aceitou, doador leva ao ponto) → `disponivel` (admin confirma que a lata chegou). Cancelar vale nos dois primeiros. Quer mais status ou outros nomes?
-2. Pedido: cancelar só em `pendente`, ou também depois de `aprovado` e antes da retirada?
-3. Além de `embalagem`, mais listas gerenciadas pelo admin? Recomendo `acabamento` e `aplicação`. `cor` e `marca` ficam texto livre.
-4. Tinta vencida sem job agendado, só filtro na leitura. Confere?
+1. Analisei o ciclo e proponho **um** status a mais: `descartada`. Serve para o admin tirar do estoque uma lata `disponivel` que vazou, secou ou foi achada inadequada, com motivo. Sem isso o admin teria que mentir com `recusada`. "Doador não levou a lata" já cabe em `recusada` com motivo. Entra `descartada`?
+2. Quando o admin aprova um pedido, os outros pedidos da mesma tinta hoje são **recusados na hora**. Com o cancelamento depois de aprovado, quem foi recusado perdeu a vez à toa. Alternativa: os outros ficam `pendente` como fila de espera, e se o aprovado cancelar ou não retirar, o admin aprova o próximo. Recomendo a fila. Qual?
 
 ---
 
@@ -129,7 +128,7 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 8. IF doador cancela doação em qualquer outro status THEN the system SHALL responder 409.  <!-- DOA-08 -->
 9. IF o doador tenta ver ou cancelar doação de outro usuário THEN the system SHALL responder 404.  <!-- DOA-09 -->
 10. WHEN doador não tem doações THEN the system SHALL mostrar "Você ainda não doou" e o botão "Doar uma tinta".  <!-- DOA-10 -->
-11. IF a embalagem enviada não é uma opção ativa THEN the system SHALL rejeitar a doação com erro no campo embalagem.  <!-- DOA-11 -->
+11. IF embalagem, acabamento ou aplicação enviados não são opções ativas THEN the system SHALL rejeitar a doação com erro no campo da opção.  <!-- DOA-11 -->
 12. WHILE a doação está `aguardando_entrega` THEN the system SHALL mostrar ao doador o ponto de coleta, os dias e o horário combinados.  <!-- DOA-12 -->
 
 **Independent Test**: Doar com dados válidos cria `pendente`; tinta não aparece no catálogo; cancelar muda para `cancelada`.
@@ -152,10 +151,11 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 6. IF a tinta não está `disponivel` ou tem validade anterior à data corrente THEN the system SHALL rejeitar o pedido com 409.  <!-- PED-06 -->
 7. IF usuário já tem pedido `pendente` ou `aprovado` para a mesma tinta THEN the system SHALL rejeitar o pedido.  <!-- PED-07 -->
 8. WHEN usuário abre "Meus pedidos" THEN the system SHALL listar seus pedidos com status e motivo da recusa quando houver.  <!-- PED-08 -->
-9. WHEN usuário cancela pedido `pendente` THEN the system SHALL mudar o status para `cancelado`.  <!-- PED-09 -->
-10. IF usuário cancela pedido que não está `pendente` THEN the system SHALL responder 409.  <!-- PED-10 -->
+9. WHEN usuário cancela pedido `pendente` ou `aprovado` THEN the system SHALL mudar o status do pedido para `cancelado`.  <!-- PED-09 -->
+10. IF usuário cancela pedido em qualquer outro status THEN the system SHALL responder 409.  <!-- PED-10 -->
 11. IF usuário tenta ver ou cancelar pedido de outro usuário THEN the system SHALL responder 404.  <!-- PED-11 -->
 12. WHEN usuário não tem pedidos THEN the system SHALL mostrar "Você ainda não pediu" e o botão "Ver catálogo".  <!-- PED-12 -->
+13. WHEN usuário cancela pedido `aprovado` THEN the system SHALL devolver a tinta ao status `disponivel`.  <!-- PED-13 -->
 
 **Independent Test**: Pedir tinta disponível cria `pendente`; quarto pedido é rejeitado; pedir a própria doação é rejeitado.
 
@@ -188,20 +188,20 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 
 ---
 
-### P1: Opções de embalagem ⭐ MVP
+### P1: Listas de opções ⭐ MVP
 
-**User Story**: Como admin, quero manter a lista de embalagens para que doadores escolham só tamanhos válidos e o filtro fique limpo.
+**User Story**: Como admin, quero manter as listas de embalagem, acabamento e aplicação para que doadores escolham só opções válidas e o filtro fique limpo.
 
-**Why P1**: A doação depende da lista.
+**Why P1**: A doação e o catálogo dependem das listas.
 
 **Acceptance Criteria**:
 
-1. The system SHALL carregar as opções 0,9 L, 3,6 L, 15 L e 18 L como dados iniciais, todas ativas.  <!-- LST-01 -->
-2. WHEN admin cria opção com rótulo e volume em litros válidos THEN the system SHALL salvar a opção como ativa.  <!-- LST-02 -->
-3. WHEN admin edita rótulo ou volume de uma opção THEN the system SHALL atualizar a opção.  <!-- LST-03 -->
+1. The system SHALL carregar como dados iniciais, todas ativas: embalagem 0,9 L, 3,6 L, 15 L e 18 L; acabamento Fosco, Acetinado, Semibrilho e Brilhante; aplicação Parede interna, Parede externa, Madeira, Metal e Piso.  <!-- LST-01 -->
+2. WHEN admin cria opção com rótulo válido em uma lista (e volume em litros, quando embalagem) THEN the system SHALL salvar a opção como ativa.  <!-- LST-02 -->
+3. WHEN admin edita o rótulo ou o volume de uma opção THEN the system SHALL atualizar a opção.  <!-- LST-03 -->
 4. WHEN admin desativa uma opção THEN the system SHALL omiti-la do formulário de doação e do filtro e manter as tintas que já a usam.  <!-- LST-04 -->
-5. IF admin cria opção com volume já existente THEN the system SHALL rejeitar com erro no campo volume.  <!-- LST-05 -->
-6. IF o volume não é número maior que 0 THEN the system SHALL rejeitar com erro no campo volume.  <!-- LST-06 -->
+5. IF admin cria opção com rótulo já existente na mesma lista THEN the system SHALL rejeitar com erro no campo rótulo.  <!-- LST-05 -->
+6. IF o volume de embalagem não é número maior que 0 THEN the system SHALL rejeitar com erro no campo volume.  <!-- LST-06 -->
 
 **Independent Test**: Desativar 3,6 L some do formulário de doação e do filtro; tintas antigas de 3,6 L continuam exibindo o rótulo.
 
@@ -284,6 +284,7 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | PED-10 | P1: Pedir tinta | - | Pending |
 | PED-11 | P1: Pedir tinta | - | Pending |
 | PED-12 | P1: Pedir tinta | - | Pending |
+| PED-13 | P1: Pedir tinta | - | Pending |
 | ADM-01 | P1: Curadoria do admin | - | Pending |
 | ADM-02 | P1: Curadoria do admin | - | Pending |
 | ADM-03 | P1: Curadoria do admin | - | Pending |
@@ -298,17 +299,17 @@ Sobra tinta em casas e obras: vence guardada ou vai pro lixo. Quem precisa (fam�
 | ADM-12 | P1: Curadoria do admin | - | Pending |
 | ADM-13 | P1: Curadoria do admin | - | Pending |
 | ADM-14 | P1: Curadoria do admin | - | Pending |
-| LST-01 | P1: Opções de embalagem | - | Pending |
-| LST-02 | P1: Opções de embalagem | - | Pending |
-| LST-03 | P1: Opções de embalagem | - | Pending |
-| LST-04 | P1: Opções de embalagem | - | Pending |
-| LST-05 | P1: Opções de embalagem | - | Pending |
-| LST-06 | P1: Opções de embalagem | - | Pending |
+| LST-01 | P1: Listas de opções | - | Pending |
+| LST-02 | P1: Listas de opções | - | Pending |
+| LST-03 | P1: Listas de opções | - | Pending |
+| LST-04 | P1: Listas de opções | - | Pending |
+| LST-05 | P1: Listas de opções | - | Pending |
+| LST-06 | P1: Listas de opções | - | Pending |
 | PTO-01 | P2: Pontos de coleta | - | Pending |
 | PTO-02 | P2: Pontos de coleta | - | Pending |
 | PTO-03 | P2: Pontos de coleta | - | Pending |
 
-**Coverage:** 71 total, 0 mapped to tasks, 71 unmapped ⚠️
+**Coverage:** 72 total, 0 mapped to tasks, 72 unmapped ⚠️
 
 ---
 
